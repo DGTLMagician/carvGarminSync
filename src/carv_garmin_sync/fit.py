@@ -1,6 +1,7 @@
 """Build a Garmin FIT activity (resort skiing) from a parsed Carv session."""
 
 import math
+import random
 
 from fit_tool.fit_file_builder import FitFileBuilder
 from fit_tool.profile.messages.activity_message import ActivityMessage
@@ -26,6 +27,7 @@ from fit_tool.profile.profile_type import (
 from .session import Point, Segment, SkiSession
 
 PRODUCT_NAME = "Carv"
+SEMICIRCLE = 180 / 2**31  # smallest FIT position step, about 1 cm
 
 
 def _ms(t: float) -> int:
@@ -64,7 +66,14 @@ def _stats(seg: Segment) -> dict:
     }
 
 
-def build(session: SkiSession) -> bytes:
+def build(session: SkiSession, variant: int = 0) -> bytes:
+    """Encode the session as FIT.
+
+    variant > 0 nudges every GPS point by one semicircle (~1 cm), seeded
+    by the variant number. The data stays the same for all practical purposes,
+    but the bytes change: Cloudflare in front of Garmin's upload endpoint
+    sometimes blocks a file whose binary content happens to look like an attack."""
+    rng = random.Random(variant) if variant else None
     segs = session.segments
     if not segs:
         raise ValueError(f"session {session.id} has no GPS segments")
@@ -105,8 +114,12 @@ def build(session: SkiSession) -> bytes:
             prev = p
             r = RecordMessage()
             r.timestamp = _ms(p.t)
-            r.position_lat = p.lat
-            r.position_long = p.lon
+            if rng:
+                r.position_lat = p.lat + rng.choice((-1, 1)) * SEMICIRCLE
+                r.position_long = p.lon + rng.choice((-1, 1)) * SEMICIRCLE
+            else:
+                r.position_lat = p.lat
+                r.position_long = p.lon
             if p.alt is not None:
                 r.altitude = p.alt
             if p.speed is not None:

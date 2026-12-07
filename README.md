@@ -51,6 +51,11 @@ exitcode 1 en is dan zichtbaar als *failed* in `systemctl --user status carv-gar
   overlappen toestaat.
 - Uploads gaan via Garmin's *import*-endpoint, zodat Garmin ze niet doorstuurt naar Strava.
   Carv synchroniseert zelf al naar Strava.
+- De Cloudflare-firewall voor Garmin blokkeert soms een FIT-bestand op basis van toevallige
+  bytepatronen in de binaire data. Je krijgt dan een `403 Attention Required`. De sync probeert
+  het in dat geval opnieuw met de GPS-punten 1 eenheid (ongeveer 1 cm) verschoven, tot maximaal
+  20 varianten. Een geblokkeerde poging maakt niets aan in Garmin. Alle varianten hebben
+  dezelfde bestands-ID, dus Garmin ziet een tweede variant als duplicaat.
 - Alle status staat in `~/.config/carv-garmin-sync/`, met rechten 0600/0700:
   - `carv.json`: Carv-sessiecookie, plus optioneel je wachtwoord
   - `garmin/`: Garmin-tokens

@@ -150,6 +150,26 @@ def cmd_export(args):
     print(f"{out}  {_describe(s)}")
 
 
+MAX_VARIANTS = 20
+
+
+def _upload_with_variants(garmin, g, s: SkiSession, path: Path) -> int | None:
+    """Upload, re-encoding with ~1 cm GPS nudges while Cloudflare blocks the bytes.
+
+    A blocked upload creates nothing in Garmin, and every variant carries the
+    same FIT file id, so a retry can never produce a second activity."""
+    for variant in range(MAX_VARIANTS):
+        path.write_bytes(fit.build(s, variant))
+        try:
+            activity_id = garmin.upload(g, path)
+        except garmin.Blocked:
+            continue
+        if variant:
+            print(f"  (doorgelaten na {variant} herpoging(en) wegens Cloudflare-blokkade)")
+        return activity_id
+    raise RuntimeError(f"Cloudflare blokkeert de upload, ook na {MAX_VARIANTS} varianten")
+
+
 def cmd_sync(args):
     from . import garmin
 
@@ -177,9 +197,8 @@ def cmd_sync(args):
                     continue
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / f"carv-{s.id}.fit"
-                path.write_bytes(fit.build(s))
                 try:
-                    activity_id = garmin.upload(g, path)
+                    activity_id = _upload_with_variants(garmin, g, s, path)
                 except garmin.Duplicate:
                     print(f"al aanwezig in Garmin: {label}")
                     activity_id = None

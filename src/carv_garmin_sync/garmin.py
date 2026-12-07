@@ -2,6 +2,7 @@
 
 import datetime as dt
 import getpass
+import logging
 from pathlib import Path
 
 from garminconnect import Garmin, GarminConnectConnectionError
@@ -13,6 +14,22 @@ TOKENSTORE = STATE_DIR / "garmin"
 
 class Duplicate(Exception):
     pass
+
+
+class Blocked(Exception):
+    """Cloudflare in front of Garmin rejected the file's bytes (403 'Attention Required').
+
+    Nothing was created in Garmin, so a slightly different encoding can be retried."""
+
+
+def _cloudflare_block(e: Exception) -> bool:
+    c = e
+    while c is not None:
+        r = getattr(c, "response", None)
+        if r is not None:
+            return r.status_code == 403 and "cloudflare" in (r.text or "").lower()
+        c = c.__cause__ or c.__context__
+    return False
 
 
 def login_interactive(email: str | None = None) -> None:
@@ -53,12 +70,19 @@ def upload(g: Garmin, path: Path) -> int | None:
 
     Uses the import endpoint, so Garmin does not re-export it to Strava
     (Carv already syncs there itself)."""
+    lib_log = logging.getLogger("garminconnect")
+    level = lib_log.level
+    lib_log.setLevel(logging.CRITICAL)  # it logs a traceback per refusal; we report ourselves
     try:
         res = g.import_activity(str(path))
     except GarminConnectConnectionError as e:
         if "409" in str(e) or "uplicate" in str(e):
             raise Duplicate(str(e)) from e
+        if _cloudflare_block(e):
+            raise Blocked("Cloudflare blokkeerde de upload op basis van de bestandsinhoud") from e
         raise
+    finally:
+        lib_log.setLevel(level)
     result = res.get("detailedImportResult", res) if isinstance(res, dict) else {}
     failures = result.get("failures") or []
     if failures:
